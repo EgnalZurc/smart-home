@@ -367,8 +367,10 @@ services:
     image: egnal/smart-home-metrics-service:latest
     container_name: metrics-service
     restart: on-failure:5
-    mem_limit: 64m
-    memswap_limit: 64m
+    # 128m: baseline ~49MB plus collection/alert spikes; 64m caused OOM kills
+    # (uvicorn killed with RestartCount=2, service_online:metrics alerts).
+    mem_limit: 128m
+    memswap_limit: 128m
     expose:
       - 8011
     volumes:
@@ -411,8 +413,9 @@ services:
     image: egnal/smart-home-energy-monitor:latest
     container_name: energy-monitor
     restart: on-failure:5
-    mem_limit: 64m
-    memswap_limit: 64m
+    # 96m: baseline ~50MB (79% of old 64m limit) — headroom before OOM.
+    mem_limit: 96m
+    memswap_limit: 96m
     expose:
       - 8012
     volumes:

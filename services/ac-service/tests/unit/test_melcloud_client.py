@@ -109,8 +109,8 @@ class TestMelCloudClientLogin:
 
         assert result is True
         assert client.context_key == "abc123"
-        # Password should be cleared after successful login
-        assert client.password is None
+        # Password is retained so expired sessions can be renewed automatically
+        assert client.password == "password"
         client.close()
 
     def test_login_api_error(self):

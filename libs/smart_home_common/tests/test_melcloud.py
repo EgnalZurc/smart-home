@@ -116,7 +116,7 @@ class TestMelCloudClientLogin:
 
         assert result is True
         assert client.context_key == "ctx-key-123"
-        assert client.password is None  # Password cleared after login
+        assert client.password == "secret"  # Kept for automatic re-login
         mock_post.assert_called_once()
         call_args = mock_post.call_args
         assert "/Login/ClientLogin" in call_args[0][0]
@@ -230,6 +230,114 @@ class TestMelCloudClientGetDeviceState:
             result = client.get_device_state(device_id=12345, building_id=100)
 
         assert result is None
+        client.close()
+
+    @staticmethod
+    def _login_response(context_key: str = "new-key") -> MagicMock:
+        response = MagicMock()
+        response.json.return_value = {
+            "ErrorId": None,
+            "LoginData": {"ContextKey": context_key},
+        }
+        response.raise_for_status = MagicMock()
+        return response
+
+    def test_get_device_state_renews_expired_session_once(self):
+        client = MelCloudClient(
+            base_url="https://example.com",
+            email="test@example.com",
+            password="secret",
+        )
+        client.context_key = "expired-key"
+
+        expired = MagicMock()
+        expired.status_code = 401
+        expired.raise_for_status = MagicMock()
+
+        ok = MagicMock()
+        ok.status_code = 200
+        ok.json.return_value = {"DeviceID": 12345, "Power": True}
+        ok.raise_for_status = MagicMock()
+
+        login = self._login_response("fresh-key")
+        with (
+            patch.object(client.client, "get", side_effect=[expired, ok]) as mock_get,
+            patch.object(client.client, "post", return_value=login) as mock_post,
+        ):
+            result = client.get_device_state(device_id=12345, building_id=100)
+
+        assert result == {"DeviceID": 12345, "Power": True}
+        assert client.context_key == "fresh-key"
+        assert mock_get.call_count == 2
+        mock_post.assert_called_once()
+        client.close()
+
+    def test_get_device_state_logs_in_when_missing_context_key(self):
+        client = MelCloudClient(
+            base_url="https://example.com",
+            email="test@example.com",
+            password="secret",
+        )
+        ok = MagicMock()
+        ok.status_code = 200
+        ok.json.return_value = {"DeviceID": 12345}
+        ok.raise_for_status = MagicMock()
+
+        with (
+            patch.object(client.client, "post", return_value=self._login_response()) as mock_post,
+            patch.object(client.client, "get", return_value=ok),
+        ):
+            result = client.get_device_state(device_id=12345, building_id=100)
+
+        assert result == {"DeviceID": 12345}
+        assert client.context_key == "new-key"
+        mock_post.assert_called_once()
+        client.close()
+
+    def test_get_device_state_returns_none_when_relogin_fails(self):
+        client = MelCloudClient(
+            base_url="https://example.com",
+            email="test@example.com",
+            password="secret",
+        )
+        client.context_key = "expired-key"
+
+        expired = MagicMock()
+        expired.status_code = 401
+        expired.raise_for_status = MagicMock()
+
+        failed_login = MagicMock()
+        failed_login.json.return_value = {"ErrorId": 1, "ErrorMessage": "Bad credentials"}
+        failed_login.raise_for_status = MagicMock()
+
+        with (
+            patch.object(client.client, "get", return_value=expired) as mock_get,
+            patch.object(client.client, "post", return_value=failed_login),
+        ):
+            result = client.get_device_state(device_id=12345, building_id=100)
+
+        assert result is None
+        assert client.context_key is None
+        mock_get.assert_called_once()
+        client.close()
+
+    def test_failed_login_is_rate_limited(self):
+        client = MelCloudClient(
+            base_url="https://example.com",
+            email="test@example.com",
+            password="wrong",
+            login_cooldown=60.0,
+        )
+        failed_login = MagicMock()
+        failed_login.json.return_value = {"ErrorId": 1, "ErrorMessage": "Bad credentials"}
+        failed_login.raise_for_status = MagicMock()
+
+        with patch.object(client.client, "post", return_value=failed_login) as mock_post:
+            assert client.login() is False
+            # A second request within the cooldown must not retry the login.
+            assert client.get_device_state(device_id=12345, building_id=100) is None
+            mock_post.assert_called_once()
+
         client.close()
 
 
@@ -374,6 +482,43 @@ class TestMelCloudClientSetTemperature:
             result = client.set_temperature(device_id=12345, setpoint=23.0)
 
         assert result is False
+        client.close()
+
+    def test_set_temperature_renews_session_on_401(self):
+        client = MelCloudClient(
+            base_url="https://example.com",
+            email="test@example.com",
+            password="secret",
+        )
+        client.context_key = "expired-key"
+
+        expired = MagicMock()
+        expired.status_code = 401
+        expired.raise_for_status = MagicMock()
+
+        login = MagicMock()
+        login.json.return_value = {
+            "ErrorId": None,
+            "LoginData": {"ContextKey": "fresh-key"},
+        }
+        login.raise_for_status = MagicMock()
+
+        ok = MagicMock()
+        ok.status_code = 200
+        ok.json.return_value = {"SetTemperature": 23.0}
+        ok.raise_for_status = MagicMock()
+
+        with (
+            patch.object(client, "get_device_state", return_value={"DeviceID": 12345}),
+            patch.object(
+                client.client, "post", side_effect=[expired, login, ok]
+            ) as mock_post,
+        ):
+            result = client.set_temperature(device_id=12345, setpoint=23.0)
+
+        assert result is True
+        assert client.context_key == "fresh-key"
+        assert mock_post.call_count == 3
         client.close()
 
     def test_set_temperature_uses_custom_building_id(self):

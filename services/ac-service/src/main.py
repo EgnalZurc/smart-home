@@ -341,6 +341,12 @@ async def lifespan(app: FastAPI):
         )
         if state is not None:
             ac_controller.update_ac_real_cache(state)
+            if error_tracker is not None:
+                error_tracker.clear("melcloud_auth")
+        elif not melcloud_client.context_key and error_tracker is not None:
+            error_tracker.register(
+                "melcloud_auth", "error", "MELCloud authentication failed", "melcloud"
+            )
         return state
 
     subscription_manager.subscribe(
