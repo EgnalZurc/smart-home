@@ -12,6 +12,41 @@ This directory contains auxiliary scripts for development, setup, and utilities.
 
 ## 📜 Available Scripts
 
+### `tailscale-watchdog.sh`
+
+**Purpose**: Detect and auto-heal Tailscale/Funnel outages on the Raspberry Pi
+
+**What it does**:
+- Checks `tailscale status --json` (`BackendState` must be `Running`).
+- Verifies the three Funnel rules exist (`:443 → localhost:8443`, `:8443 → localhost:8444`, `:10000 → localhost:2283`).
+- If the node is connected but the Funnel config is missing (the config is wiped on logout), re-applies the three `tailscale funnel --bg` rules automatically.
+- Sends a Telegram message (using `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_IDS` from `~/smart-home-prod/.env`) on every state transition, with de-duplication via `/tmp/tailscale-watchdog.state`.
+
+**Usage**:
+```bash
+# Dry run (no changes, no Telegram)
+~/scripts/tailscale-watchdog.sh --dry-run
+
+# Normal run
+~/scripts/tailscale-watchdog.sh
+```
+
+**Setup on Raspberry Pi**:
+```bash
+scp scripts/tailscale-watchdog.sh pi@raspberrypi.local:~/scripts/tailscale-watchdog.sh
+ssh pi@raspberrypi.local "chmod +x ~/scripts/tailscale-watchdog.sh"
+ssh pi@raspberrypi.local "crontab -e"
+# Add: */5 * * * * /home/pi/scripts/tailscale-watchdog.sh >> /var/log/tailscale-watchdog.log 2>&1
+```
+
+**Requirements**:
+- `tailscale` CLI (status works as any user; `sudo -n tailscale funnel` needs passwordless sudo)
+- `curl`, `python3`
+
+**Note**: the watchdog can recover a lost Funnel config, but it cannot re-authenticate a logged-out node. Disable key expiry for the `raspberrypi` node in the Tailscale admin console (Machines → raspberrypi → ⋯ → Disable key expiry) so the node never logs out on its own.
+
+---
+
 ### `backup-vaultwarden.sh`
 
 **Purpose**: Automated backup for Vaultwarden password manager
