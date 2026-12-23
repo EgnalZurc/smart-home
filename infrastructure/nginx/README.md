@@ -149,6 +149,33 @@ WebSocket routes (AC service, Vaultwarden notifications, Zigbee2MQTT) use extend
    - Monitor for 429 (rate limit) responses
    - Temporarily block IPs with repeated violations
 
+## Tailscale Funnel
+
+All public access goes through Tailscale Funnel on the `raspberrypi` node (tailnet `tailaa37cd.ts.net`):
+
+| Public URL | Funnel rule | Target |
+|------------|-------------|--------|
+| `https://raspberrypi.tailaa37cd.ts.net` | `:443` | `https+insecure://localhost:8443` (nginx) |
+| `https://raspberrypi.tailaa37cd.ts.net:8443` | `:8443` | `https+insecure://localhost:8444` (nginx AI proxy) |
+| `https://raspberrypi.tailaa37cd.ts.net:10000` | `:10000` | `http://localhost:2283` (Immich) |
+
+The Funnel config is **not** part of CI: it lives in the tailscaled state and is **wiped when the node logs out**. Restore it with:
+
+```bash
+sudo tailscale funnel --bg --https=443 https+insecure://localhost:8443
+sudo tailscale funnel --bg --https=8443 https+insecure://localhost:8444
+sudo tailscale funnel --bg --https=10000 http://localhost:2283
+tailscale funnel status
+```
+
+If `tailscale status` says `Logged out` / `Log in at: ...`:
+
+1. `sudo tailscale up --accept-dns=false --accept-routes --advertise-exit-node`
+2. Open the printed login URL and approve the device **in the `acmlsn@gmail.com` tailnet** (not another account: that would create a different tailnet).
+3. Re-apply the three Funnel rules above (they are lost on logout).
+
+To prevent it recurring, `raspberrypi` has key expiry disabled in the Tailscale admin console. The `scripts/tailscale-watchdog.sh` cron job (every 5 min) alerts via Telegram when the node is down and auto-restores missing Funnel rules.
+
 ## Troubleshooting
 
 ### Test TLS configuration
