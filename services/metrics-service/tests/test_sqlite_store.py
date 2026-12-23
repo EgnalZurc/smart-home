@@ -25,6 +25,12 @@ def test_write_rollup_empty_is_noop(store):
     assert store.count() == 0
 
 
+def test_ping_works_on_empty_and_populated_store(store):
+    assert store.ping() is True
+    store.write_rollup(1000, [("m", "", 1.0, 2.0)])
+    assert store.ping() is True
+
+
 def test_write_rollup_replace_on_conflict(store):
     store.write_rollup(1000, [("m", "", 1.0, 2.0)])
     store.write_rollup(1000, [("m", "", 5.0, 9.0)])  # same (ts, metric, label)

@@ -253,7 +253,7 @@ def _db_ok() -> bool:
         True if the database is accessible and responds to queries.
     """
     try:
-        collector.store.count()
+        collector.store.ping()
         return True
     except (OSError, RuntimeError) as exc:  # pragma: no cover - defensive
         logger.warning(

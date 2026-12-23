@@ -55,13 +55,30 @@ async def test_health_alias_matches(client):
 
 async def test_health_db_ok_false_when_store_broken(client, monkeypatch):
     class BrokenStore:
-        def count(self):
+        def ping(self):
             raise RuntimeError("db gone")
 
     monkeypatch.setattr(main.collector, "store", BrokenStore())
     async with client as c:
         resp = await c.get("/health")
     assert resp.json()["db_ok"] is False
+
+
+async def test_health_does_not_scan_full_table(client, monkeypatch):
+    """Health must use ping(), never COUNT(*) over the whole metrics table.
+
+    COUNT(*) on the Pi takes several seconds with 30 days of retention
+    (~1M rows), which exceeded the container healthcheck timeout.
+    """
+
+    def boom():
+        raise AssertionError("health must not call count()")
+
+    monkeypatch.setattr(main.collector.store, "count", boom)
+    async with client as c:
+        resp = await c.get("/health")
+    assert resp.status_code == 200
+    assert resp.json()["db_ok"] is True
 
 
 async def test_latest_returns_ring_contents(client):
