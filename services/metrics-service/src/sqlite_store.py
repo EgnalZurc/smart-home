@@ -184,3 +184,18 @@ class SqliteStore:
         with self._db.connect() as conn:
             row = conn.execute("SELECT COUNT(*) AS n FROM metrics").fetchone()
         return int(row["n"])
+
+    def ping(self) -> bool:
+        """Cheap liveness probe for the health endpoint.
+
+        Runs a constant-time query so health checks stay fast even when the
+        metrics table is large (30-day retention holds ~1M rows on the Pi,
+        where ``COUNT(*)`` takes several seconds and blows the healthcheck
+        timeout).
+
+        Returns:
+            True if the database answered the query.
+        """
+        with self._db.connect() as conn:
+            conn.execute("SELECT 1").fetchone()
+        return True
